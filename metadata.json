@@ -1,0 +1,5 @@
+{
+  "name": "QuizMaster AI",
+  "description": "A mobile-first quiz platform with AI-powered explanations, real-time rankings, and location-based leaderboards.",
+  "requestFramePermissions": ["geolocation"]
+}

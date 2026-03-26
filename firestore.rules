@@ -1,0 +1,110 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: userId (Auth UID)
+// Fields:
+//   - uid: string (required)
+//   - email: string (required)
+//   - displayName: string
+//   - isAdmin: boolean
+//   - location: map { latitude: number, longitude: number }
+//   - totalScore: number
+//   - quizHistory: list of strings
+//
+// Collection: quizzes
+// Document ID: quizId
+// Fields:
+//   - title: string (required)
+//   - description: string
+//   - questions: list of objects { id, type, text, options, correctAnswer, hint, explanation }
+//   - createdAt: timestamp
+//
+// Collection: attempts
+// Document ID: attemptId
+// Fields:
+//   - userId: string (required)
+//   - quizId: string (required)
+//   - score: number (required)
+//   - totalQuestions: number
+//   - timestamp: timestamp
+//   - location: map { latitude: number, longitude: number }
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "divyashaktipal@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email']) &&
+             data.uid is string &&
+             data.email is string &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() < 100)) &&
+             (!('isAdmin' in data) || data.isAdmin is bool) &&
+             (!('totalScore' in data) || data.totalScore is number);
+    }
+
+    function isValidQuiz(data) {
+      return data.keys().hasAll(['title', 'questions']) &&
+             data.title is string && data.title.size() < 200 &&
+             data.questions is list && data.questions.size() < 100;
+    }
+
+    function isValidAttempt(data) {
+      return data.keys().hasAll(['userId', 'quizId', 'score']) &&
+             data.userId == request.auth.uid &&
+             data.score is number &&
+             data.quizId is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && (!('isAdmin' in request.resource.data) || isAdmin());
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.isAdmin == resource.data.isAdmin || isAdmin());
+    }
+
+    match /quizzes/{quizId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && isValidQuiz(request.resource.data);
+    }
+
+    match /attempts/{attemptId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidAttempt(request.resource.data);
+      allow update: if false; // Attempts are immutable
+      allow delete: if isAdmin();
+    }
+    
+    // Global ranking access (allow reading all attempts for leaderboard)
+    // In a real app, we'd use a cloud function or a more restricted query, 
+    // but for this demo we'll allow authenticated users to read attempts for ranking.
+    // We should be careful about PII.
+    match /attempts/{attemptId} {
+       allow list: if isAuthenticated();
+    }
+  }
+}
